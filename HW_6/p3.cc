@@ -40,9 +40,12 @@ public:
     explicit Dynarray(size_type n)
         : size_(n), data_(n == 0 ? nullptr : new value_type[n]{}) {}
 
-    Dynarray(size_type n, const_reference x) : Dynarray(n) for (size_type i = 0; i < size_; i++)
+    Dynarray(size_type n, const_reference x) : Dynarray(n)
     {
-        data_[i] = x;
+        for (size_type i = 0; i < size_; i++)
+        {
+            data_[i] = x;
+        }
     }
 
     template <typename ForwardIter,
@@ -83,6 +86,7 @@ public:
         Dynarray copy(other);
         std::swap(size_, copy.size_);
         std::swap(data_, copy.data_);
+        return *this;
     }
 
     Dynarray &operator=(Dynarray &&other) noexcept

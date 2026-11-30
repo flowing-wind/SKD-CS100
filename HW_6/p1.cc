@@ -16,7 +16,7 @@ public:
 
   virtual std::string toString() const = 0;
 
-  ~ExprNode() = default;
+  virtual ~ExprNode() = default;
 };
 
 class Expr
