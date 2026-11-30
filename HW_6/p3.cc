@@ -218,8 +218,7 @@ Dynarray(ForwardIter, ForwardIter)
 template <typename T>
 bool operator==(const Dynarray<T> &a, const Dynarray<T> &b)
 {
-    return a.size() == b.size() &&
-           (a.empty() || std::equal(a.begin(), a.end(), b.begin()));
+    return std::equal(a.begin(), a.end(), b.begin(), b.end());
 }
 
 template <typename T>
@@ -231,10 +230,6 @@ bool operator!=(const Dynarray<T> &a, const Dynarray<T> &b)
 template <typename T>
 bool operator<(const Dynarray<T> &a, const Dynarray<T> &b)
 {
-    if (a.empty() || b.empty())
-    {
-        return a.empty() && !b.empty();
-    }
     return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
 }
 
