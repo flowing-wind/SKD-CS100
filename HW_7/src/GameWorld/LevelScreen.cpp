@@ -92,6 +92,7 @@ void GameWorld::FocusSling() {
 
 void GameWorld::UpdateCamera() {
     if (GetKeyDown(KeyCode::F1)) {
+        m_follow = false;
         if (m_camera.target.x < (m_level.sling.x + m_level.castle.x) / 2) {
             Vector2 sum{};
             int pigs = 0;
@@ -117,7 +118,11 @@ void GameWorld::UpdateCamera() {
         m_camera.target =
             Vector2Add(m_camera.target, Vector2Subtract(before, ScreenToWorld(anchor)));
     }
-    m_camera.target.x += (GetKey(KeyCode::RIGHT) - GetKey(KeyCode::LEFT)) * 8 / m_camera.zoom;
-    m_camera.target.y += (GetKey(KeyCode::DOWN) - GetKey(KeyCode::UP)) * 8 / m_camera.zoom;
+    const int dx = GetKey(KeyCode::RIGHT) - GetKey(KeyCode::LEFT);
+    const int dy = GetKey(KeyCode::DOWN) - GetKey(KeyCode::UP);
+    if (dx || dy)
+        m_follow = false;
+    m_camera.target.x += dx * 8 / m_camera.zoom;
+    m_camera.target.y += dy * 8 / m_camera.zoom;
     ClampLevelCamera(m_camera, m_level.bounds);
 }

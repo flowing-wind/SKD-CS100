@@ -69,11 +69,7 @@ void GameWorld::Open(std::string_view id) {
         AddObject(std::make_shared<PreviewObject>(*this, *entry.type, layer, entry.position,
                                                   entry.angle));
     }
-    for (std::size_t i = 0; i < m_level.birds.size(); ++i) {
-        const auto &type = m_campaign.BirdType(m_level.birds[i]);
-        AddObject(std::make_shared<PreviewObject>(
-            *this, type, LayerID::BIRD, i == 0 ? m_level.sling : m_level.birdStarts[i], 0));
-    }
+    m_queue.assign(m_level.birds.begin(), m_level.birds.end());
 }
 
 void GameWorld::AddObject(std::shared_ptr<GameObject> object) {
@@ -90,6 +86,7 @@ LevelStatus GameWorld::Update() {
     if (HandleLevelControls())
         return LevelStatus::ONGOING;
     UpdateCamera();
+    HandleSling();
 
     m_updating = true;
     m_physics.Step();
@@ -106,6 +103,7 @@ LevelStatus GameWorld::Update() {
             object->Update();
     m_updating = false;
     m_objects.splice(m_objects.end(), m_pending);
+    TrackShot();
     m_objects.remove_if([this](const auto &object) {
         if (!object->IsDead())
             return false;
@@ -119,6 +117,10 @@ LevelStatus GameWorld::Update() {
 void GameWorld::CleanUp() {
     // GameObject destructors destroy their bodies, so release both lists before Clear().
     m_byBody.clear();
+    m_flying.reset();
+    m_queue.clear();
+    m_dragging = m_follow = false;
+    m_pull = {};
     m_pending.clear();
     m_objects.clear();
     m_physics.Clear();
@@ -131,13 +133,12 @@ void GameWorld::DrawBackground() const {
     if (m_selecting)
         return;
     DrawLevelBackdrop(m_level, m_camera);
-    Resources::Instance().DrawAnchored("SLING_SHOT_01_BACK", m_level.sling);
 }
 
 void GameWorld::DrawForeground() const {
     if (!m_selecting) {
         BeginMode2D(m_camera);
-        Resources::Instance().DrawAnchored("SLING_SHOT_01_FRONT", m_level.sling);
+        DrawSling();
         EndMode2D();
     }
     DrawLevelControls();
