@@ -19,7 +19,7 @@ public:
     void DrawBackground() const override;
     void DrawForeground() const override;
     Camera2D Camera() const override { return m_camera; }
-    bool ShowObjects() const override { return true; }
+    bool ShowObjects() const override { return !m_selecting; }
 
     // Screen coordinates are logical pixels, not raw window coordinates.
     Vector2 ScreenToWorld(Vector2 point) const { return GetScreenToWorld2D(point, Camera()); }
@@ -34,14 +34,18 @@ public:
 private:
     // Call between ticks or at the start of Update, never from an object callback.
     void Open(std::string_view id);
-    void ClampCamera();
+    bool HandleLevelControls();
+    void DrawLevelControls() const;
+    void FocusSling();
+    void UpdateCamera();
 
     Campaign m_campaign;
     LevelData m_level;
     Physics m_physics;
     std::list<std::shared_ptr<GameObject>> m_objects, m_pending;
     std::unordered_map<std::uint64_t, std::weak_ptr<GameObject>> m_byBody;
-    Camera2D m_camera{};
-    int m_lastCheck = 0;
+    Camera2D m_camera{{SCREEN_WIDTH / 2.0f, SCREEN_HEIGHT / 2.0f}, {}, 0, 1};
+    std::size_t m_selected = 0;
+    bool m_selecting = true;
     bool m_updating = false;
 };
