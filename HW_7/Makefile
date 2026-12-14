@@ -4,6 +4,8 @@ include framework.mk
 GAME_OBJS := \
     $(BUILD_DIR)/obj/GameWorld/GameWorld.o \
     $(BUILD_DIR)/obj/GameWorld/LevelScreen.o \
+    $(BUILD_DIR)/obj/GameWorld/Slingshot.o \
+    $(BUILD_DIR)/obj/GameObject/Bird.o \
     $(BUILD_DIR)/obj/GameObject/GameObject.o
 
 $(PROGRAM): $(FRAMEWORK_OBJS) $(GAME_OBJS) $(THIRD_PARTY_LIBS) Makefile framework.mk
@@ -13,7 +15,7 @@ $(BUILD_DIR)/obj/GameWorld/%.o: src/GameWorld/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(PROJECT_CPPFLAGS) $(CXXFLAGS) $(PHYSICS_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/obj/GameObject/GameObject.o: src/GameObject/GameObject.cpp
+$(BUILD_DIR)/obj/GameObject/%.o: src/GameObject/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(PROJECT_CPPFLAGS) $(CXXFLAGS) $(PHYSICS_FP_FLAGS) -c $< -o $@
 
