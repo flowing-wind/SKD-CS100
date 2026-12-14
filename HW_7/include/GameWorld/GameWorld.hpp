@@ -3,11 +3,13 @@
 #include "Framework/LevelData.hpp"
 #include "Framework/WorldBase.hpp"
 
+#include <deque>
 #include <list>
 #include <memory>
 #include <string_view>
 #include <unordered_map>
 
+class Bird;
 class GameObject;
 
 class GameWorld final : public WorldBase {
@@ -27,6 +29,8 @@ public:
     Vector2 GetMouseWorldPosition() const { return ScreenToWorld(GetMousePosition()); }
 
     const LevelData &Level() const { return m_level; }
+    int RemainingBirds() const { return static_cast<int>(m_queue.size()); }
+    bool BirdInFlight() const { return !m_flying.expired(); }
     Physics &PhysicsWorld() { return m_physics; }
     void AddObject(std::shared_ptr<GameObject> object);
     std::weak_ptr<GameObject> FindBody(BodyId id) const;
@@ -38,6 +42,9 @@ private:
     void DrawLevelControls() const;
     void FocusSling();
     void UpdateCamera();
+    void HandleSling();
+    void TrackShot();
+    void DrawSling() const;
 
     Campaign m_campaign;
     LevelData m_level;
@@ -48,4 +55,9 @@ private:
     std::size_t m_selected = 0;
     bool m_selecting = true;
     bool m_updating = false;
+
+    std::deque<BirdKind> m_queue;
+    std::weak_ptr<Bird> m_flying;
+    Vector2 m_grabOffset{}, m_pull{};
+    bool m_dragging = false, m_follow = false;
 };
