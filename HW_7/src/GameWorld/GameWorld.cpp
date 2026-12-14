@@ -4,8 +4,6 @@
 #include "GameObject/GameObject.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <raymath.h>
 #include <stdexcept>
 #include <utility>
 
@@ -45,10 +43,14 @@ void GameWorld::Init() {
     CleanUp();
     m_campaign.Load(manager.AssetRoot());
     const auto &id = manager.StartLevel();
+    if (id.empty())
+        return;
     const auto &levels = m_campaign.Levels();
-    if (!id.empty() && std::find(levels.begin(), levels.end(), id) == levels.end())
+    const auto it = std::find(levels.begin(), levels.end(), id);
+    if (it == levels.end())
         throw std::runtime_error("unknown campaign level: " + id);
-    Open(id.empty() ? levels.front() : id);
+    m_selected = it - levels.begin();
+    Open(id);
 }
 
 void GameWorld::Open(std::string_view id) {
@@ -58,11 +60,9 @@ void GameWorld::Open(std::string_view id) {
     CleanUp();
     m_level = std::move(next);
     m_physics.Reset(m_level.gravity);
-    m_camera = {{SCREEN_WIDTH / 2.0f, SCREEN_HEIGHT / 2.0f},
-                {m_level.sling.x + 150, m_level.ground - 150},
-                0,
-                1.58f};
-    ClampCamera();
+    m_selecting = false;
+    m_camera.zoom = 1.58f;
+    FocusSling();
     for (const auto &entry : m_level.objects) {
         const auto layer =
             entry.type->material == BlockMaterial::PIG ? LayerID::PIG : LayerID::STRUCTURE;
@@ -87,26 +87,9 @@ std::weak_ptr<GameObject> GameWorld::FindBody(BodyId id) const {
 }
 
 LevelStatus GameWorld::Update() {
-    auto &manager = GameManager::Instance();
-    if (GetKeyDown(KeyCode::ESCAPE))
-        manager.RequestExit();
-    if (GetKeyDown(KeyCode::F1)) {
-        m_lastCheck = 1;
-        const float middle = (m_level.sling.x + m_level.castle.x) / 2;
-        m_camera.target.x = m_camera.target.x < middle ? m_level.castle.x : m_level.sling.x + 150;
-    }
-    if (GetKeyDown(KeyCode::F2))
-        m_lastCheck = 2;
-    if (GetKeyDown(KeyCode::F3))
-        m_lastCheck = 3;
-    if (GetKeyDown(KeyCode::F4))
-        m_lastCheck = 4;
-    const float pan = ((GetKey(KeyCode::RIGHT) ? 1 : 0) - (GetKey(KeyCode::LEFT) ? 1 : 0)) * 6;
-    m_camera.target.x += pan / m_camera.zoom;
-    m_camera.zoom =
-        std::clamp(m_camera.zoom * std::pow(1.15f, manager.GetMouseWheel()), 0.84f, 2.95f);
-    ClampCamera();
-    // Use GetMouseWorldPosition() after applying this tick's camera changes.
+    if (HandleLevelControls())
+        return LevelStatus::ONGOING;
+    UpdateCamera();
 
     m_updating = true;
     m_physics.Step();
@@ -140,26 +123,22 @@ void GameWorld::CleanUp() {
     m_objects.clear();
     m_physics.Clear();
     m_level = {};
-    m_lastCheck = 0;
+    m_selecting = true;
     m_updating = false;
 }
 
-void GameWorld::ClampCamera() { ClampLevelCamera(m_camera, m_level.bounds); }
-
 void GameWorld::DrawBackground() const {
+    if (m_selecting)
+        return;
     DrawLevelBackdrop(m_level, m_camera);
     Resources::Instance().DrawAnchored("SLING_SHOT_01_BACK", m_level.sling);
 }
 
 void GameWorld::DrawForeground() const {
-    BeginMode2D(m_camera);
-    Resources::Instance().DrawAnchored("SLING_SHOT_01_FRONT", m_level.sling);
-    EndMode2D();
-    DrawRectangle(0, 0, SCREEN_WIDTH, 78, Fade({35, 35, 26, 255}, 0.82f));
-    DrawText(TextFormat("CS100 HW7  |  ANGRY BIRDS STARTER  |  %s", m_level.title.c_str()), 21, 12,
-             25, RAYWHITE);
-    DrawText("Arrow keys to pan  /  Scroll to zoom  /  F1 to view the pigs  /  Esc to exit", 22, 46,
-             17, RAYWHITE);
-    if (m_lastCheck != 0)
-        DrawText(TextFormat("F%d", m_lastCheck), SCREEN_WIDTH - 65, 15, 26, GOLD);
+    if (!m_selecting) {
+        BeginMode2D(m_camera);
+        Resources::Instance().DrawAnchored("SLING_SHOT_01_FRONT", m_level.sling);
+        EndMode2D();
+    }
+    DrawLevelControls();
 }
