@@ -6,7 +6,9 @@ GAME_OBJS := \
     $(BUILD_DIR)/obj/GameWorld/LevelScreen.o \
     $(BUILD_DIR)/obj/GameWorld/Slingshot.o \
     $(BUILD_DIR)/obj/GameObject/Bird.o \
-    $(BUILD_DIR)/obj/GameObject/GameObject.o
+    $(BUILD_DIR)/obj/GameObject/GameObject.o \
+    $(BUILD_DIR)/obj/GameObject/Obstacle.o \
+    $(BUILD_DIR)/obj/GameFlow/GameSession.o
 
 $(PROGRAM): $(FRAMEWORK_OBJS) $(GAME_OBJS) $(THIRD_PARTY_LIBS) Makefile framework.mk
 	$(CXX) $(LDFLAGS) $(FRAMEWORK_OBJS) $(GAME_OBJS) $(THIRD_PARTY_LIBS) $(LDLIBS) -o $@
@@ -16,6 +18,10 @@ $(BUILD_DIR)/obj/GameWorld/%.o: src/GameWorld/%.cpp
 	$(CXX) $(CPPFLAGS) $(PROJECT_CPPFLAGS) $(CXXFLAGS) $(PHYSICS_FP_FLAGS) -c $< -o $@
 
 $(BUILD_DIR)/obj/GameObject/%.o: src/GameObject/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(PROJECT_CPPFLAGS) $(CXXFLAGS) $(PHYSICS_FP_FLAGS) -c $< -o $@
+
+$(BUILD_DIR)/obj/GameFlow/%.o: src/GameFlow/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(PROJECT_CPPFLAGS) $(CXXFLAGS) $(PHYSICS_FP_FLAGS) -c $< -o $@
 
