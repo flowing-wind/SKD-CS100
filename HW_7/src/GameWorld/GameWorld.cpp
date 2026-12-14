@@ -2,36 +2,11 @@
 #include "Framework/LevelView.hpp"
 #include "Framework/Resources.hpp"
 #include "GameObject/GameObject.hpp"
+#include "GameObject/Obstacle.hpp"
 
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
-
-namespace {
-// The starter presents the authored positions. Only bodies with gameplay implemented should move.
-class PreviewObject final : public GameObject {
-public:
-    PreviewObject(GameWorld &world, const ObjectType &type, LayerID layer, Vector2 position,
-                  float angle)
-        : GameObject(world, layer, PreviewBody(type, position, angle)), m_sprite(type.sprite) {}
-    void Update() override {}
-    bool IsDead() const override { return false; }
-    void Draw() const override {
-        Resources::Instance().DrawAnchored(m_sprite, Position(), Angle());
-    }
-
-private:
-    static BodySpec PreviewBody(const ObjectType &type, Vector2 position, float angle) {
-        auto spec = type.body;
-        spec.position = position;
-        spec.angle = angle;
-        // Preview only. For gameplay preserve type.body.dynamic; enabled is a separate flag.
-        spec.dynamic = false;
-        return spec;
-    }
-    std::string_view m_sprite;
-};
-} // namespace
 
 GameWorld::~GameWorld() { CleanUp(); }
 
@@ -63,11 +38,21 @@ void GameWorld::Open(std::string_view id) {
     m_selecting = false;
     m_camera.zoom = 1.58f;
     FocusSling();
+    m_session.Begin(m_level);
+    m_ticks = 0;
+    m_settled = false;
+    m_launchedOnce = false;
+    // Pigs and blocks are real obstacles now; the ground and immovable pieces
+    // keep their static bodies. The authored layout gets a few ticks to settle
+    // before contacts can deal damage.
     for (const auto &entry : m_level.objects) {
         const auto layer =
             entry.type->material == BlockMaterial::PIG ? LayerID::PIG : LayerID::STRUCTURE;
-        AddObject(std::make_shared<PreviewObject>(*this, *entry.type, layer, entry.position,
-                                                  entry.angle));
+        auto object =
+            std::make_shared<Obstacle>(*this, *entry.type, layer, entry.position, entry.angle);
+        if (layer == LayerID::PIG)
+            m_pigs.emplace_back(object);
+        AddObject(object);
     }
     m_queue.assign(m_level.birds.begin(), m_level.birds.end());
 }
@@ -82,35 +67,70 @@ std::weak_ptr<GameObject> GameWorld::FindBody(BodyId id) const {
     return it == m_byBody.end() ? std::weak_ptr<GameObject>{} : it->second;
 }
 
+int GameWorld::AlivePigs() const {
+    int count = 0;
+    for (const auto &weak : m_pigs) {
+        if (const auto pig = weak.lock(); pig != nullptr && !pig->IsDead())
+            ++count;
+    }
+    return count;
+}
+
+void GameWorld::WeakenPigs() {
+    for (const auto &weak : m_pigs) {
+        if (const auto pig = weak.lock(); pig != nullptr && !pig->IsDead())
+            pig->LowerHealth();
+    }
+}
+
 LevelStatus GameWorld::Update() {
     if (HandleLevelControls())
         return LevelStatus::ONGOING;
     UpdateCamera();
-    HandleSling();
+    // The sling stops accepting input once the level is decided.
+    if (m_session.Playing() && !m_session.InputLocked())
+        HandleSling();
+    if (m_session.Playing() && GetKeyDown(KeyCode::F2))
+        WeakenPigs();
 
-    m_updating = true;
-    m_physics.Step();
-    for (const auto &impact : m_physics.Impacts()) {
-        const auto a = FindBody(impact.first).lock(), b = FindBody(impact.second).lock();
-        const bool liveA = a && !a->IsDead(), liveB = b && !b->IsDead();
-        if (liveA)
-            a->OnImpact(impact, liveB ? b.get() : nullptr);
-        if (liveB)
-            b->OnImpact(impact, liveA ? a.get() : nullptr);
+    if (m_session.Playing()) {
+        m_updating = true;
+        m_physics.Step();
+        for (const auto &impact : m_physics.Impacts()) {
+            const auto a = FindBody(impact.first).lock(), b = FindBody(impact.second).lock();
+            const bool liveA = a && !a->IsDead(), liveB = b && !b->IsDead();
+            if (liveA)
+                a->OnImpact(impact, liveB ? b.get() : nullptr);
+            if (liveB)
+                b->OnImpact(impact, liveA ? a.get() : nullptr);
+        }
+        for (const auto &object : m_objects)
+            if (!object->IsDead())
+                object->Update();
+        m_updating = false;
+        m_objects.splice(m_objects.end(), m_pending);
+        TrackShot();
+        m_objects.remove_if([this](const auto &object) {
+            if (!object->IsDead())
+                return false;
+            // Award points before the object (and its physics body) is destroyed.
+            if (const auto *obstacle = dynamic_cast<const Obstacle *>(object.get()))
+                m_session.Award(*obstacle);
+            m_byBody.erase(Physics::Key(object->Body()));
+            return true;
+        });
+        ++m_ticks;
+        if (BirdInFlight())
+            m_launchedOnce = true;
+        if (SceneStable())
+            m_settled = true;
+        m_session.Evaluate(AlivePigs(), RemainingBirds(), BirdInFlight(), SceneStable());
     }
-    for (const auto &object : m_objects)
-        if (!object->IsDead())
-            object->Update();
-    m_updating = false;
-    m_objects.splice(m_objects.end(), m_pending);
-    TrackShot();
-    m_objects.remove_if([this](const auto &object) {
-        if (!object->IsDead())
-            return false;
-        m_byBody.erase(Physics::Key(object->Body()));
-        return true;
-    });
     // GameManager keeps ticking regardless of the result. Store scene state in GameWorld.
+    if (m_session.Phase() == GamePhase::Victory)
+        return LevelStatus::VICTORY;
+    if (m_session.Phase() == GamePhase::Defeat)
+        return LevelStatus::DEFEAT;
     return LevelStatus::ONGOING;
 }
 
@@ -123,9 +143,14 @@ void GameWorld::CleanUp() {
     m_pull = {};
     m_pending.clear();
     m_objects.clear();
+    m_pigs.clear();
+    m_session = GameSession{};
     m_physics.Clear();
     m_level = {};
     m_selecting = true;
+    m_ticks = 0;
+    m_settled = false;
+    m_launchedOnce = false;
     m_updating = false;
 }
 
@@ -140,6 +165,8 @@ void GameWorld::DrawForeground() const {
         BeginMode2D(m_camera);
         DrawSling();
         EndMode2D();
+        m_session.DrawHud(m_level);
+        m_session.DrawResult(m_level);
     }
     DrawLevelControls();
 }

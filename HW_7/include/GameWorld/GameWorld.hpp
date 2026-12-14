@@ -2,15 +2,18 @@
 
 #include "Framework/LevelData.hpp"
 #include "Framework/WorldBase.hpp"
+#include "GameFlow/GameSession.hpp"
 
 #include <deque>
 #include <list>
 #include <memory>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 class Bird;
 class GameObject;
+class Obstacle;
 
 class GameWorld final : public WorldBase {
 public:
@@ -31,6 +34,12 @@ public:
     const LevelData &Level() const { return m_level; }
     int RemainingBirds() const { return static_cast<int>(m_queue.size()); }
     bool BirdInFlight() const { return !m_flying.expired(); }
+    int AlivePigs() const;
+    // True when no dynamic body is moving; used for win/lose settlement.
+    bool SceneStable() const { return !m_physics.IsMoving(); }
+    // Damage is off while the authored layout settles at the start of a level,
+    // and turns on once the scene has settled or a bird has been launched.
+    bool DamageEnabled() const { return m_ticks >= 8 && (m_settled || m_launchedOnce); }
     Physics &PhysicsWorld() { return m_physics; }
     void AddObject(std::shared_ptr<GameObject> object);
     std::weak_ptr<GameObject> FindBody(BodyId id) const;
@@ -45,14 +54,20 @@ private:
     void HandleSling();
     void TrackShot();
     void DrawSling() const;
+    void WeakenPigs();
 
     Campaign m_campaign;
     LevelData m_level;
     Physics m_physics;
     std::list<std::shared_ptr<GameObject>> m_objects, m_pending;
     std::unordered_map<std::uint64_t, std::weak_ptr<GameObject>> m_byBody;
+    std::vector<std::weak_ptr<Obstacle>> m_pigs;
+    GameSession m_session;
     Camera2D m_camera{{SCREEN_WIDTH / 2.0f, SCREEN_HEIGHT / 2.0f}, {}, 0, 1};
     std::size_t m_selected = 0;
+    int m_ticks = 0;
+    bool m_settled = false;
+    bool m_launchedOnce = false;
     bool m_selecting = true;
     bool m_updating = false;
 
