@@ -26,14 +26,26 @@ void DrawAim(Vector2 start, Vector2 velocity, float gravity) {
 void GameWorld::HandleSling() {
     if (GetKeyDown(KeyCode::F3) && !m_queue.empty())
         m_queue.resize(BirdInFlight() ? 0 : 1);
-    if (BirdInFlight() || m_queue.empty())
+    const bool click =
+        GetKeyDown(KeyCode::MOUSE_LEFT) &&
+        CheckCollisionPointRec(GetMousePosition(), {0, 0, SCREEN_WIDTH, SCREEN_HEIGHT});
+    if (auto bird = m_flying.lock()) {
+        if (click)
+            bird->Activate();
+        return;
+    }
+    if (m_queue.empty())
         return;
 
+    if (GetKeyDown(KeyCode::F4) && !m_dragging) {
+        auto &kind = m_queue.front();
+        kind =
+            static_cast<BirdKind>((static_cast<int>(kind) + 1) % static_cast<int>(BirdKind::COUNT));
+        Resources::Instance().SoundEffect(m_campaign.BirdType(kind).selectSound);
+    }
     const auto &type = m_campaign.BirdType(m_queue.front());
     const auto mouse = GetMouseWorldPosition();
-    if (GetKeyDown(KeyCode::MOUSE_LEFT) &&
-        CheckCollisionPointRec(GetMousePosition(), {0, 0, SCREEN_WIDTH, SCREEN_HEIGHT}) &&
-        CheckCollisionPointCircle(mouse, m_level.sling, type.body.size.x / 2 + 6)) {
+    if (click && CheckCollisionPointCircle(mouse, m_level.sling, type.body.size.x / 2 + 6)) {
         m_dragging = true;
         m_grabOffset = Vector2Subtract(m_level.sling, mouse);
         Resources::Instance().SoundEffect("slingshot_stretched");
@@ -45,8 +57,8 @@ void GameWorld::HandleSling() {
     if (!GetKeyUp(KeyCode::MOUSE_LEFT))
         return;
     if (Vector2Length(m_pull) > MIN_PULL) {
-        auto bird = std::make_shared<Bird>(*this, type, Vector2Add(m_level.sling, m_pull),
-                                           LaunchVelocity(m_pull));
+        auto bird = Bird::Launch(*this, m_queue.front(), type, Vector2Add(m_level.sling, m_pull),
+                                 LaunchVelocity(m_pull));
         AddObject(bird);
         m_flying = bird;
         m_follow = true;
@@ -62,6 +74,13 @@ void GameWorld::TrackShot() {
     if (!bird)
         return;
     if (bird->IsDead()) {
+        // A blue bird's two copies can outlive the original.
+        for (const auto &object : m_objects) {
+            if (object->Layer() == LayerID::BIRD && !object->IsDead()) {
+                m_flying = std::static_pointer_cast<Bird>(object);
+                return;
+            }
+        }
         m_flying.reset();
         if (!m_queue.empty())
             FocusSling();
